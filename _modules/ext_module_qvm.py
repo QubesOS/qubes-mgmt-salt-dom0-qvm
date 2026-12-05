@@ -1575,6 +1575,13 @@ def features(vmname, *varargs, **kwargs):
         for feature_name in feature_names:
             if action == 'set':
                 (feature_name, value_new), = feature_name.items()
+                if value_new is not None:
+                    # Features are strings, convert to string so equality
+                    # comparison will work later on.
+                    if isinstance(value_new, bool):
+                        value_new = action_map['enable' if value_new else 'disable']
+                    else:
+                        value_new = str(value_new)
             else:
                 value_new = action_map[action]
 
