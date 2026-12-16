@@ -959,7 +959,8 @@ def prefs(vmname, *varargs, **kwargs):
                         current_assignment.options.get('no-strict-reset', False) != \
                             (not pci_strictreset):
                     # unassign and assign again to adjust options
-                    args.vm.devices['pci'].unassign(current_assignment)
+                    if not __opts__['test']:
+                        args.vm.devices['pci'].unassign(current_assignment)
                     value_combined.remove(dev_id)
                 elif current_assignment:
                     # no change necessary
@@ -971,7 +972,8 @@ def prefs(vmname, *varargs, **kwargs):
                         options['no-strict-reset'] = not pci_strictreset
                     assignment = qubesadmin.device_protocol.DeviceAssignment(
                         v_dev, mode="required", options=options)
-                    args.vm.devices['pci'].assign(assignment)
+                    if not __opts__['test']:
+                        args.vm.devices['pci'].assign(assignment)
                 except qubesadmin.exc.DeviceAlreadyAssigned:
                     continue
                 value_combined.append(dev_id)
@@ -983,11 +985,12 @@ def prefs(vmname, *varargs, **kwargs):
                 status.changes[data['key']]['old'] = data['value_old']
                 status.changes[data['key']]['new'] = value_combined
         else:
-            log.info("Setting %s to %s", dest, value_new)
-            if value_new == '*default*':
-                delattr(args.vm, dest)
-            else:
-                setattr(args.vm, dest, value_new)
+            if not __opts__['test']:
+                log.info("Setting %s to %s", dest, value_new)
+                if value_new == '*default*':
+                    delattr(args.vm, dest)
+                else:
+                    setattr(args.vm, dest, value_new)
             status = qvm.save_status(retcode=0)
             status.changes.setdefault(data['key'], {})
             status.changes[data['key']]['old'] = data['value_old']
@@ -1137,7 +1140,8 @@ def devices(vmname, *varargs, **kwargs):
                 current_assignment = a
                 if current_assignment.options != device['options']:
                     # detach and attach again to adjust options
-                    args.vm.devices[device_type].unassign(current_assignment)
+                    if not __opts__['test']:
+                        args.vm.devices[device_type].unassign(current_assignment)
                     msg_options = '(' + ', '.join(
                         '{}={}'.format(key, value) for key, value in current_assignment.options.items()) + ')'
                     message_old = '[ATTACHED] ' + msg_options
@@ -1155,7 +1159,8 @@ def devices(vmname, *varargs, **kwargs):
                     mode="required",
                     options=device['options'])
 
-                args.vm.devices[device_type].assign(assignment)
+                if not __opts__['test']:
+                    args.vm.devices[device_type].assign(assignment)
                 message_new = '[ATTACHED] ' + msg_options
 
                 device_name = device['device_type'] + ':' + device['backend'] + ':' + device['dev_id']
@@ -1180,7 +1185,8 @@ def devices(vmname, *varargs, **kwargs):
                 device['dev_id'],
                 devclass=device_type)
 
-            args.vm.devices[device_type].unassign(assignment)
+            if not __opts__['test']:
+                args.vm.devices[device_type].unassign(assignment)
 
             message_old = '[ATTACHED]'
             message_new = '[DETACHED]'
