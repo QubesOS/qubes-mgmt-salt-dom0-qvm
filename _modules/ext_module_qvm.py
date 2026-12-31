@@ -630,6 +630,17 @@ def clone(vmname, clone, *varargs, **kwargs):
     return qvm.status()
 
 
+def _pci_strictreset(assignment):
+    """
+    Check if strict reset is enabled for a PCI device assignment.
+
+    Options loaded from qubesd are strings, so 'False' needs to be recognized
+    too. Accept the same values as the libvirt template in core-admin.
+    """
+    no_strictreset = assignment.options.get('no-strict-reset', False)
+    return str(no_strictreset).lower() not in ('1', 'yes', 'true', 'on')
+
+
 def prefs(vmname, *varargs, **kwargs):
     """
     Set preferences for a virtual machine domain::
@@ -871,7 +882,8 @@ def prefs(vmname, *varargs, **kwargs):
                 qvm.save_status(status, message=message)
 
     # compatibility with Qubes 3.x
-    pci_strictreset = kwargs.get('pci_strictreset', None)
+    pci_strictreset = kwargs.get('pci-strictreset',
+                                 kwargs.get('pci_strictreset', None))
     current_pci_strictreset = None
 
     changed = False
@@ -885,7 +897,7 @@ def prefs(vmname, *varargs, **kwargs):
             value_current = [str(dev.port_id) for dev
                              in args.vm.devices['pci'].get_assigned_devices(required_only=True)]
         elif dest == 'pci_strictreset':
-            value_current = all(not assignment.options.get('no-strict-reset', False)
+            value_current = all(_pci_strictreset(assignment)
                                 for assignment in args.vm.devices['pci'].get_assigned_devices(required_only=True))
             current_pci_strictreset = value_current
         elif args.vm.property_is_default(dest):
@@ -914,16 +926,12 @@ def prefs(vmname, *varargs, **kwargs):
         data = dict(key=dest, value_old=value_current, value_new=value_new)
 
         if dest == 'pci_strictreset':
-            if 'pcidevs' in kwargs:
-                status = qvm.save_status(retcode=0)
-                status.changes.setdefault(data['key'], {})
-                status.changes[data['key']]['old'] = data['value_old']
-                status.changes[data['key']]['new'] = data['value_new']
-            else:
+            if 'pcidevs' not in kwargs:
                 message = fmt.format(dest,
                     "Setting 'pci_strictreset' works only together with 'pcidevs'")
                 qvm.save_status(retcode=1, message=message)
-            # "setting" pci_strictreset handled in 'pcidevs' property
+            # "setting" pci_strictreset, and reporting its change, is handled
+            # in 'pcidevs' property
             continue
 
         # Execute command (will not execute in test mode)
@@ -956,11 +964,10 @@ def prefs(vmname, *varargs, **kwargs):
                         current_assignment = a
                 if current_assignment and \
                         pci_strictreset is not None and \
-                        current_assignment.options.get('no-strict-reset', False) != \
-                            (not pci_strictreset):
+                        _pci_strictreset(current_assignment) != pci_strictreset:
                     # unassign and assign again to adjust options
                     args.vm.devices['pci'].unassign(current_assignment)
-                    value_combined.remove(dev_id)
+                    current_pci_strictreset = not pci_strictreset
                 elif current_assignment:
                     # no change necessary
                     continue
@@ -974,14 +981,21 @@ def prefs(vmname, *varargs, **kwargs):
                     args.vm.devices['pci'].assign(assignment)
                 except qubesadmin.exc.DeviceAlreadyAssigned:
                     continue
-                value_combined.append(dev_id)
+                if not current_assignment:
+                    value_combined.append(str(v_dev.port_id))
                 changed = True
                 pci_changed = True
             if pci_changed:
                 status = qvm.save_status(retcode=0)
-                status.changes.setdefault(data['key'], {})
-                status.changes[data['key']]['old'] = data['value_old']
-                status.changes[data['key']]['new'] = value_combined
+                if value_combined != value_current:
+                    status.changes[dest] = {
+                        'old': value_current, 'new': value_combined}
+                if pci_strictreset != current_pci_strictreset:
+                    status.changes['pci_strictreset'] = {
+                        'old': current_pci_strictreset, 'new': pci_strictreset}
+            else:
+                message = fmt.format(dest, value_current)
+                qvm.save_status(prefix='[SKIP] ', message=message)
         else:
             log.info("Setting %s to %s", dest, value_new)
             if value_new == '*default*':
